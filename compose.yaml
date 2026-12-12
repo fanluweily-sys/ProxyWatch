@@ -1,0 +1,20 @@
+services:
+  proxywatch:
+    build: .
+    user: "${APP_UID:-1000}:${APP_GID:-1000}"
+    environment:
+      ROUTER_IP: "${ROUTER_IP:?Please set ROUTER_IP}"
+      BIND_IP: "${BIND_IP:-127.0.0.1}"
+    network_mode: host
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    volumes:
+      - ./data:/app/data
+      - ./secrets:/app/secrets:ro
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request, os; urllib.request.urlopen('http://' + os.environ['BIND_IP'] + ':8787/health',timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3

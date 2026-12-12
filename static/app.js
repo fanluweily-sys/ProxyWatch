@@ -1,0 +1,29 @@
+let installPrompt=null;
+window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installPrompt=e});
+if(window.isSecureContext&&'serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js').catch(()=>{});
+const app=Vue.createApp({
+ data:()=>({pages:[['网络概览','layout-dashboard'],['线路状态','route'],['事件记录','history'],['系统设置','settings-2'],['AI 监控','zap']],tab:0,lastTry:0,secure:window.isSecureContext,standalone:matchMedia('(display-mode: standalone)').matches||navigator.standalone,picker:null,choices:null,fixed:false,target:'',regionFilter:'',switching:false,switchError:'',toast:'',scanBusy:false,d:null,form:null,token:'',https:location.protocol==='https:',remember:true,starting:true,signing:false,error:'',message:'',waiting:false}),
+ computed:{nodes(){return Object.keys(this.choices.leaves).filter(n=>this.choices.leaves[n]===this.regionFilter)},
+ aiRows(){const a=this.l.rows||[];return [...a.slice(1,7),...a.slice(0,1)].map(r=>{const test=this.d.report.reports?.find(x=>x.group===r.group&&x.node===r.node&&x.route===r.now&&!x.changed);return {...r,test,q:test?.quality}})},l(){return this.d.latest},healthy(){return this.l.rows?.filter(r=>r.ms).length||0},ok(){return this.l.checks&&Object.values(this.l.checks).every(Boolean)},stale(){return Date.now()/1000-this.l.t>this.d.settings.interval+60},segments(){
+ const a=this.d.history,max=Math.max(10,...a.map(h=>h[1])),groups=[];let line=[];
+ a.forEach(([t,v],i)=>{if(!v){line=[];return} if(!line.length)groups.push(line);line.push({x:a.length===1?250:4+492*i/(a.length-1),y:87-v/max*74,label:this.time(t)+' · '+v+' ms'})});
+ return groups.map(data=>{const points=data.map(p=>p.x+','+p.y).join(' ');return {data,points,area:`${data[0].x},94 ${points} ${data.at(-1).x},94`}})}},
+ methods:{topPage(){window.scrollTo(0,0)},stamp:t=>new Date(t*1000).toLocaleString('zh-CN',{hour12:false}),
+ country:c=>({JP:'日本',HK:'香港',SG:'新加坡',TW:'台湾',US:'美国',KR:'韩国',DE:'德国',GB:'英国'}[c]||c||'未知'),
+ tone:v=>v.label==='可访问'?'good':v.label==='地区受限'||!v.status?'fail':'caution',
+ mode(r){const flags={港:'🇭🇰',日:'🇯🇵',美:'🇺🇸',台:'🇹🇼',新:'🇸🇬',韩:'🇰🇷',欧:'🇪🇺'};return this.d.settings.auto&&this.d.settings.enabled.includes(r.group)&&r.now.endsWith('节点')&&[...this.d.settings.orders[r.group]].some(k=>r.now.startsWith(flags[k]))?'自动':'观察'},
+ show(t){this.toast=t;setTimeout(()=>this.toast='',4200)},
+ async install(){this.picker=null;if(installPrompt){const ev=installPrompt;installPrompt=null;await ev.prompt()}else this.$refs.modal.showModal()},
+ maybeScan(){if(this.tab!==4||this.d.scanning||this.scanBusy||document.hidden)return;
+ const age=Date.now()/1000-(this.d.report.t||0);
+ if(Date.now()-this.lastTry>60000&&(age>=300||(age>=30&&this.aiRows.some(r=>!r.test))))this.scan()},
+ async scan(){this.lastTry=Date.now();this.scanBusy=true;try{const res=await this.api('diagnose',{});if(!res.scanning)this.show('刚刚完成过检测，请稍后再试');await this.load()}catch(e){this.show(e.message)}finally{this.scanBusy=false}},
+ async choose(r){this.picker=r;this.switchError='';this.target='';this.choices=null;this.fixed=false;this.$refs.modal.showModal();try{const c=await this.api('options?group='+encodeURIComponent(r.group));if(this.picker?.group!==r.group)return;this.choices=c;this.regionFilter=c.leaves[c.now]||(c.regions.includes(c.now)?c.now:c.regions[0]);this.fixed=!!c.leaves[c.now];this.target=c.now;this.picker={...r,node:c.node}}catch(e){this.switchError=e.message}},
+ async applyChoice(){this.switching=true;try{const params=new URLSearchParams({group:this.picker.group,old:this.choices.now,new:this.target});await this.api('switch?'+params,{});this.$refs.modal.close();this.show('切换成功 · '+this.target);await this.load()}catch(e){this.switchError=e.message}finally{this.switching=false}},clean:s=>s==='🤖 AI 服务'?'其他 AI':s.replace(/^[^a-zA-Z0-9\u4e00-\u9fff ]+ /u,''),time:t=>t?new Date(t*1000).toLocaleTimeString('zh-CN',{hour12:false}):'',async login(){if(this.signing)return;this.signing=true;try{const result=await this.api('login',{password:this.token,remember:this.remember});this.token='';if(result.session)sessionStorage.setItem('sid',result.session);await this.load()}catch(e){this.error=e.message}finally{this.signing=false}},
+ async logout(){try{await this.api('logout',{});sessionStorage.removeItem('sid');location.reload()}catch(e){this.show('退出失败，请检查连接后重试')}},
+ async api(name,body){let r=await fetch('/api/'+name,{method:body?'POST':'GET',headers:{'X-ProxyWatch':'1','X-PW-Session':sessionStorage.getItem('sid')||'','Content-Type':'application/json'},body:JSON.stringify(body)});if(!r.ok){if(r.status===401&&name!=='login'){sessionStorage.removeItem('sid');if(this.d){location.reload()}throw Error(this.starting?'':'登录已失效，请重新登录')}const why=(await r.json().catch(()=>({}))).detail;throw Error(r.status===401?'管理口令不正确':typeof why==='string'?why:'操作失败，请检查设置')}return r.json()},
+ async load(){try{this.d=await this.api('status');this.form??=JSON.parse(JSON.stringify(this.d.settings));this.error=''}catch(e){this.error=e.message}},
+ async run(){this.waiting=true;try{await this.api('check',{});setTimeout(()=>{this.load();this.waiting=false},1500)}catch(e){this.waiting=false;this.error=e.message}},
+ async save(){if((this.form.auto||this.form.qq)&&!confirm('保存后将按所选设置执行线路切换或发送 QQ 通知，确认保存？'))return;try{await this.api('settings',this.form);this.message='已保存';await this.load()}catch(e){this.message=e.message}setTimeout(()=>this.message='',4000)}},
+ mounted(){sessionStorage.removeItem('pw');this.load().finally(()=>this.starting=false);setInterval(()=>{if(this.d&&!document.hidden)this.load().then(()=>this.maybeScan())},5000)}
+});app.component('i-c',{props:['n'],computed:{body(){return icons[this.n]}},template:'<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" v-html="body"></svg>'});app.mount('#app')

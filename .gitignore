@@ -1,0 +1,10 @@
+secrets/
+data/
+__pycache__/
+backups/
+
+previews/
+.env
+*.db*
+*.key
+*.pem
