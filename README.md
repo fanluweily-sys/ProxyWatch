@@ -1,24 +1,85 @@
+<p align="center"><img src="docs/assets/banner.png" alt="ProxyWatch 代理哨兵" width="100%"></p>
+
+<p align="center">
+  <a href="https://github.com/fanluweily-sys/ProxyWatch/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/fanluweily-sys/ProxyWatch/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/fanluweily-sys/ProxyWatch/releases"><img alt="Release" src="https://img.shields.io/github/v/release/fanluweily-sys/ProxyWatch?color=1478eb"></a>
+  <a href="LICENSE"><img alt="MIT" src="https://img.shields.io/badge/license-MIT-20ab88"></a>
+  <img alt="Linux amd64" src="https://img.shields.io/badge/Linux-amd64-334155">
+</p>
+
 # ProxyWatch · 代理哨兵
 
-运行在 Linux 主机上的 Mihomo / OpenClash 监控面板。支持按策略组切换地区或固定节点、故障转移、AI 网站检测与出口采样。前端使用 Vue 3，服务端使用 FastAPI 和 SQLite。
+面向 **Mihomo / OpenClash** 的自托管网络监控面板。在手机上查看哪条线路出了问题，单独切换某项服务的出口，或让面板在连续失败后尝试恢复。
 
-## 快速开始
+[快速部署](#快速部署) · [完整配置](docs/deployment.md) · [版本记录](CHANGELOG.md) · [参与开发](CONTRIBUTING.md) · [安全说明](SECURITY.md)
 
-需要 Docker Compose、Python 3、OpenSSL。主机需能访问旁路由的 DNS、Mihomo 控制接口和 HTTP 代理。默认端口分别为 53、9090、7890。面板按附带规则中的中文策略组名称匹配，已有自定义分组时请先核对 `engine.py`。
+## 界面预览
 
-1. 在项目根目录运行 `sh setup.sh`。脚本生成本地口令、会话数据库目录和专用检测凭据。请使用普通用户执行。
-2. 编辑 `.env`，将 `ROUTER_IP` 替换为旁路由 IPv4 地址。`BIND_IP` 默认只监听回环地址。需要局域网访问时可改成服务器自己的内网地址。
-3. 在 `secrets/mihomo` 填写控制接口密钥。在 `secrets/proxy` 分两行填写代理用户名和密码，未启用代理认证时留空。可选的 `secrets/qq` 存放本机 NapCat WebSocket 令牌，默认不通知。
-4. 执行 `docker compose up -d --build`，使用服务器本机的 `http://127.0.0.1:8787` 访问，初始口令见 `secrets/admin`。默认仅监控。确认分流正确后再开启自动切换。
+<table><tr><td width="75%" valign="top"><img src="docs/assets/desktop.png" alt="桌面端网络概览与延迟曲线"></td><td width="25%" valign="top"><img src="docs/assets/mobile.png" alt="手机端 AI 监控与出口信息"></td></tr></table>
 
-## 可选的旁路由集成
+截图取自实际界面，所有地址、节点和指标均为模拟数据。
 
-`apply_custom_rules.rb` 是完整的覆写示例，会替换策略组与规则并添加规则提供方。请先备份，使用订阅的 YAML 副本运行 `ruby -E UTF-8 apply_custom_rules.rb 副本.yaml`，检查差异并使用 Mihomo 校验后再决定是否接入 OpenClash 的自定义覆写。不要直接覆盖生产配置。示例按内联 proxies 和节点名称识别地区。
+## 可以做什么
 
-AI 出口检测需要在生成配置前，将 `secrets/proxywatch.keys` 安全复制至旁路由 `/etc/openclash/custom/proxywatch.keys` 并限制读取权限。本机保留配套的 `secrets/probes`，两者顺序须一致。探测身份仅用于 Cloudflare 和 IP Guide 的 HTTPS 请求。检测会向上述服务暴露代理出口 IP。网页与匿名 API 检测不能保证账号权限或模型可用性。Gemini 和反重力共用一组。
+| 场景 | 面板行为 |
+| --- | --- |
+| 网页打不开 | 分别检查国内直连、DNS、控制接口和代理入口，记录 30 天历史。 |
+| 只有某项服务不通 | 按策略组选择地区或固定节点，不修改其他组共用的地区测速组。 |
+| 希望自动恢复 | 默认只监控。手动启用后，连续失败才尝试切换，先预检备用线路，再验证并按需回滚。 |
+| 检查 AI 服务 | 分开显示网页与匿名接口响应。GPT、Gemini、Muse、Grok、Claude 各自分组，反重力归入 Gemini。 |
+| 判断出口稳定性 | 对照三次出口采样，显示 IP、地区、ASN、平均耗时与极差。 |
+| 手机使用 | 自适应深浅色、主屏幕图标、HTTPS 记住设备及可选的 NapCat 通知。 |
 
-## 安全与维护
+## 快速部署
 
-仅在可信网络使用。请勿将管理端口直接暴露到公网。推荐使用私有 HTTPS 反向代理，支持添加到主屏幕和记住设备 30 天。固定节点将暂停该组自动故障转移。切换可能影响已有连接。
+准备 Linux 主机、Docker Compose、Git、Python 3 和 OpenSSL。以普通用户执行以下命令。
 
-在 Python 3.12 环境安装 `requirements.txt` 后，运行 `python -m unittest -v`。更新前请单独保护 `secrets/` 和 `data/`。前端第三方资源的许可见 `static/vue.LICENSE` 及 `static/lucide.LICENSE`。
+```sh
+git clone https://github.com/fanluweily-sys/ProxyWatch.git
+cd ProxyWatch
+sh setup.sh
+```
+
+1. 在 `.env` 中把 `ROUTER_IP` 改成旁路由 IPv4 地址。`BIND_IP` 默认是 `127.0.0.1`，局域网访问可改为服务器自己的内网地址。
+2. 将 Mihomo 控制密钥写入 `secrets/mihomo`。代理需要认证时，把用户名与密码分两行写入 `secrets/proxy`。
+3. 核对 [策略组与探测配置](docs/deployment.md)。内置模板按 13 个中文策略组工作，**不要直接覆盖现有路由配置**。
+
+从源码启动并查看初始管理口令。
+
+```sh
+docker compose up -d --build
+docker compose ps
+cat secrets/admin
+```
+
+在主机上打开 `http://127.0.0.1:8787`。远程使用建议通过私有 HTTPS 反向代理访问。请勿将面板直接暴露到公网。
+
+### 使用预构建镜像
+
+完成相同的初始化后，可在 `.env` 追加 `PROXYWATCH_IMAGE=ghcr.io/fanluweily-sys/proxywatch:v1.0.0`，然后执行以下命令。
+
+```sh
+docker compose pull
+docker compose up -d --no-build
+```
+
+## 故障转移如何工作
+
+```mermaid
+flowchart LR
+    A[定时巡检] --> B{直连、DNS 和控制接口正常吗？}
+    B -->|否| C[记录异常并暂停切换]
+    B -->|是| D[双目标检测各策略组]
+    D --> E{允许自动切换且连续失败？}
+    E -->|否| F[继续观察]
+    E -->|是| G[预检候选线路]
+    G -->|通过| H[切换并复测]
+    H -->|失败| I[尝试回滚]
+    H -->|成功| J[进入冷却期]
+```
+
+AI 网站的登录要求、验证页和限流提示仅供诊断。它们不会单独触发换线，也无法证明某个账号具备模型使用权限。固定具体节点后，该组暂停自动切换。
+
+## 许可
+
+项目采用 [MIT License](LICENSE)。前端第三方资源保留 [Vue](static/vue.LICENSE) 和 [Lucide](static/lucide.LICENSE) 的原始许可。

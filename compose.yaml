@@ -1,5 +1,6 @@
 services:
   proxywatch:
+    image: ${PROXYWATCH_IMAGE:-proxywatch:local}
     build: .
     user: "${APP_UID:-1000}:${APP_GID:-1000}"
     environment:
